@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASCII Webcam Filter</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+        }
+        
+        #ascii-output {
+            background-color: black;
+            color: white;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            line-height: 1;
+            font-size: 10px;
+            white-space: pre;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        #video {
+            display: none;
+        }
+        
+        canvas {
+            display: none;
+        }
+        
+        #error {
+            color: red;
+            padding: 20px;
+            text-align: center;
+        }
+        
+        #loading {
+            color: white;
+            text-align: center;
+            padding: 20px;
+        }
+    </style>
+</head>
+<body>
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas"></canvas>
+    <pre id="ascii-output"><div id="loading">Initializing webcam...</div></pre>
+
+    <script>
+        // ASCII characters from darkest to lightest
+        const ASCII_CHARS = ' .:-=+*#%@';
+        
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const output = document.getElementById('ascii-output');
+        
+        let animationId = null;
+        
+        // Calculate optimal ASCII dimensions based on viewport
+        function getAsciiDimensions() {
+            const charWidth = 6;  // Approximate pixel width of a character
+            const charHeight = 10; // Approximate pixel height of a character
+            
+            const cols = Math.floor(window.innerWidth / charWidth);
+            const rows = Math.floor(window.innerHeight / charHeight);
+            
+            return { cols, rows };
+        }
+        
+        // Convert pixel luminance to ASCII character
+        function getAsciiChar(luminance) {
+            const index = Math.floor((luminance / 255) * (ASCII_CHARS.length - 1));
+            return ASCII_CHARS[index];
+        }
+        
+        // Convert RGB to grayscale luminance
+        function getLuminance(r, g, b) {
+            // Using standard luminance formula
+            return 0.299 * r + 0.587 * g + 0.114 * b;
+        }
+        
+        // Process video frame to ASCII
+        function processFrame() {
+            const { cols, rows } = getAsciiDimensions();
+            
+            // Set canvas size to match ASCII dimensions
+            canvas.width = cols;
+            canvas.height = rows;
+            
+            // Draw video frame to canvas (scaled down)
+            ctx.drawImage(video, 0, 0, cols, rows);
+            
+            // Get pixel data
+            const imageData = ctx.getImageData(0, 0, cols, rows);
+            const pixels = imageData.data;
+            
+            // Convert to ASCII
+            let asciiImage = '';
+            
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const index = (y * cols + x) * 4;
+                    const r = pixels[index];
+                    const g = pixels[index + 1];
+                    const b = pixels[index + 2];
+                    
+                    const luminance = getLuminance(r, g, b);
+                    asciiImage += getAsciiChar(luminance);
+                }
+                asciiImage += '\n';
+            }
+            
+            output.textContent = asciiImage;
+            
+            // Continue animation
+            animationId = requestAnimationFrame(processFrame);
+        }
+        
+        // Initialize webcam
+        async function initWebcam() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                });
+                
+                video.srcObject = stream;
+                
+                // Wait for video to be ready
+                video.addEventListener('loadedmetadata', () => {
+                    video.play();
+                    processFrame();
+                });
+                
+            } catch (error) {
+                output.innerHTML = `<div id="error">Error accessing webcam: ${error.message}<br>Please allow camera access and refresh the page.</div>`;
+            }
+        }
+        
+        // Handle window resize
+        let resizeTimeout;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                // Recalculate dimensions on resize
+                if (animationId) {
+                    cancelAnimationFrame(animationId);
+                    processFrame();
+                }
+            }, 250);
+        });
+        
+        // Start the application
+        initWebcam();
+    </script>
+</body>
+</html>
